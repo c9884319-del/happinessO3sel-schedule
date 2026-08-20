@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>縣市幸福O3 專案行程</title>
+    <!-- 載入 PapaParse 套件 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    
+    <style>
+        :root {
+            --primary: #3B82F6;
+            --taichung: #0EA5E9;
+            --newtaipei: #10B981;
+            --bg: #F8FAFC;
+            --card-bg: #FFFFFF;
+            --text-main: #1F2937;
+            --text-muted: #6B7280;
+            --border: #E5E7EB;
+        }
+
+        * { box-sizing: border-box; font-family: 'Helvetica Neue', Arial, '微軟正黑體', sans-serif; }
+        body { background-color: var(--bg); color: var(--text-main); margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        h1 { text-align: center; color: var(--text-main); margin-bottom: 20px; font-weight: 800; }
+        
+        .controls-panel { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .control-group { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+        .control-label { font-weight: bold; color: var(--text-muted); min-width: 80px; }
+        .btn { padding: 8px 16px; border: none; border-radius: 8px; background-color: #F1F5F9; color: var(--text-muted); font-weight: bold; cursor: pointer; transition: all 0.2s ease; }
+        .btn.month-active { background-color: var(--text-main); color: white; }
+        .btn.filter-active { background-color: var(--primary); color: white; }
+        
+        .calendar-header { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; text-align: center; font-weight: bold; color: var(--text-muted); margin-bottom: 10px; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+        .calendar-day { background-color: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; min-height: 120px; padding: 8px; display: flex; flex-direction: column; gap: 6px; transition: border 0.2s ease; }
+        .calendar-day:hover { border-color: #CBD5E1; }
+        .calendar-day.empty { background-color: transparent; border: none; }
+        .date-number { font-size: 1rem; font-weight: bold; color: var(--text-muted); }
+        
+        .event-chip { padding: 6px; border-radius: 6px; font-size: 0.8rem; color: white; cursor: pointer; line-height: 1.3; box-shadow: 0 1px 3px rgba(0,0,0,0.1); transition: transform 0.1s ease; }
+        .event-chip:hover { transform: scale(1.02); opacity: 0.9; }
+        .event-chip.taichung { background-color: var(--taichung); border-left: 4px solid #0284C7; }
+        .event-chip.newtaipei { background-color: var(--newtaipei); border-left: 4px solid #059669; }
+        .hidden { display: none !important; }
+
+        /* 高質感 Modal 樣式 */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(17, 24, 39, 0.6); backdrop-filter: blur(4px); display: flex; justify-content: center; align-items: center; z-index: 1000; opacity: 0; pointer-events: none; transition: all 0.3s ease; }
+        .modal-overlay.active { opacity: 1; pointer-events: auto; }
+        
+        .modal-content { 
+            background-color: white; padding: 35px 40px; border-radius: 20px; 
+            width: 95%; max-width: 600px; max-height: 90vh; overflow-y: auto; 
+            position: relative; transform: translateY(20px) scale(0.95); 
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25); 
+        }
+        .modal-overlay.active .modal-content { transform: translateY(0) scale(1); }
+        
+        .close-btn { position: absolute; top: 20px; right: 25px; font-size: 1.8rem; cursor: pointer; color: #9CA3AF; border: none; background: none; transition: color 0.2s ease; }
+        .close-btn:hover { color: #4B5563; }
+
+        .m-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .m-date { color: var(--primary); font-size: 1.6rem; font-weight: 900; letter-spacing: 0.5px; }
+        .m-badge { color: white; padding: 6px 18px; border-radius: 30px; font-size: 0.95rem; font-weight: bold; letter-spacing: 1px; }
+        .m-badge.taichung { background-color: var(--taichung); }
+        .m-badge.newtaipei { background-color: var(--newtaipei); }
+
+        .m-title { font-size: 1.8rem; font-weight: 900; color: var(--text-main); margin: 0 0 20px 0; line-height: 1.3; }
+        
+        .m-meta { display: flex; flex-direction: column; gap: 12px; color: var(--text-muted); font-size: 1.05rem; margin-bottom: 24px; }
+        .m-meta-item { display: flex; align-items: flex-start; gap: 10px; }
+        .m-meta-item span:first-child { margin-top: 2px; } 
+
+        .m-personnel-box { background-color: #F3F4F6; padding: 18px 24px; border-radius: 12px; color: var(--text-main); font-size: 1.05rem; margin-bottom: 25px; display: flex; flex-direction: column; gap: 12px; }
+        .m-personnel-box strong { font-weight: 900; }
+        .m-personnel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .m-personnel-grid .full-row { grid-column: 1 / -1; }
+        .m-personnel-row { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+
+        .m-extra-details { border-top: 2px dashed var(--border); padding-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 0.95rem; color: var(--text-main); }
+        .m-extra-line strong { color: var(--text-muted); font-weight: 600; font-size: 0.85rem; display: block; margin-bottom: 4px; }
+        .m-extra-line.full { grid-column: 1 / -1; }
+        .empty-value { color: #9CA3AF; font-style: italic; font-weight: normal !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1 id="calendarTitle">⏳ 正在與 Google 試算表連線中...</h1>
+    
+    <div class="controls-panel">
+        <div class="control-group">
+            <span class="control-label">切換月份：</span>
+            <button class="btn month-btn month-active" onclick="changeMonth(9, this)">9月</button>
+            <button class="btn month-btn" onclick="changeMonth(10, this)">10月</button>
+            <button class="btn month-btn" onclick="changeMonth(11, this)">11月</button>
+            <button class="btn month-btn" onclick="changeMonth(12, this)">12月</button>
+        </div>
+        <div class="control-group">
+            <span class="control-label">篩選地區：</span>
+            <button class="btn filter-btn filter-active" onclick="filterEvents('all', this)">顯示全部</button>
+            <button class="btn filter-btn" onclick="filterEvents('taichung', this)">僅 台中MOU</button>
+            <button class="btn filter-btn" onclick="filterEvents('newtaipei', this)">僅 新北MOU</button>
+        </div>
+    </div>
+
+    <div class="calendar-header">
+        <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+    </div>
+    
+    <div class="calendar-grid" id="calendarGrid"></div>
+</div>
+
+<div class="modal-overlay" id="eventModal" onclick="closeModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <button class="close-btn" onclick="closeModal(event)">&times;</button>
+        
+        <div class="m-header">
+            <div class="m-date" id="m-fullDate"></div>
+            <div class="m-badge" id="m-cityBadge"></div>
+        </div>
+        
+        <h2 class="m-title" id="m-courseName"></h2>
+        
+        <div class="m-meta">
+            <div class="m-meta-item"><span>🕒</span> <span id="m-time"></span></div>
+            <div class="m-meta-item"><span>📍</span> <span id="m-location"></span></div>
+        </div>
+        
+        <div class="m-personnel-box" id="m-personnel-box"></div>
+
+        <div class="m-extra-details">
+            <div class="m-extra-line"><strong>計畫/專案</strong> <span id="m-project"></span></div>
+            <div class="m-extra-line"><strong>課程編號</strong> <span id="m-courseId"></span></div>
+            <div class="m-extra-line"><strong>堂數/階段</strong> <span id="m-stage"></span></div>
+            <div class="m-extra-line"><strong>旁聽人員</strong> <span id="m-listeners"></span></div>
+            <div class="m-extra-line full"><strong>備註</strong> <span id="m-note"></span></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRpJQEk3K2sFKf6Tw-ZLk7Xz9sacIXmkRT0Bclbw3TSdw9BQilAbOvyW5XRi3rL_m-PYNecls7UyX2R/pub?gid=2017532143&single=true&output=csv';
+
+    const monthInfo = { 9: { days: 30, startDayOfWeek: 2 }, 10: { days: 31, startDayOfWeek: 4 }, 11: { days: 30, startDayOfWeek: 0 }, 12: { days: 31, startDayOfWeek: 2 } };
+    let eventDatabase = {}; 
+    let currentMonth = 9;
+    let currentFilter = 'all';
+
+    function loadGoogleSheetData() {
+        Papa.parse(csvUrl, {
+            download: true,
+            header: false, 
+            complete: function(results) {
+                transformData(results.data);
+                renderCalendar(currentMonth);
+            },
+            error: function(error) {
+                document.getElementById('calendarTitle').innerText = "❌ 讀取失敗，請確認網址是否正確發布。";
+                console.error("資料讀取錯誤:", error);
+            }
+        });
+    }
+
+    function transformData(data) {
+        eventDatabase = {}; 
+        let headerRowIndex = -1;
+        let headers = [];
+
+        for(let i = 0; i < data.length; i++) {
+            if(data[i].includes('日期') && data[i].includes('計畫/專案')) {
+                headerRowIndex = i;
+                headers = data[i];
+                break;
+            }
+        }
+
+        if(headerRowIndex === -1) {
+            document.getElementById('calendarTitle').innerText = "❌ 找不到正確的欄位標題，請確認試算表格式！";
+            return;
+        }
+
+        for(let i = headerRowIndex + 1; i < data.length; i++) {
+            const rowArray = data[i];
+            const row = {};
+            headers.forEach((key, index) => {
+                row[key] = rowArray[index];
+            });
+
+            const rawDate = row['日期'];
+            if (!rawDate) continue; 
+            
+            const dateStr = rawDate.trim();
+            const parts = dateStr.split(/[\/\-]/); 
+            if (parts.length !== 3) continue;
+            
+            const month = parseInt(parts[1], 10);
+            const day = parseInt(parts[2], 10);
+            
+            if (!eventDatabase[month]) eventDatabase[month] = {};
+            if (!eventDatabase[month][day]) eventDatabase[month][day] = [];
+            
+            eventDatabase[month][day].push({
+                project: row['計畫/專案'] || '',
+                courseId: row['課程編號'] || '',
+                courseName: row['課程名稱'] || '',
+                stage: row['堂數/階段'] || '',
+                date: dateStr,
+                weekday: row['星期'] || '',
+                time: row['時間'] || '',
+                location: row['地點/教室'] || '',
+                speaker: row['主講'] || '',
+                collab1: row['協作1'] || '',
+                collab2: row['協作2'] || '',
+                listen1: row['旁聽1'] || '',
+                listen2: row['旁聽2'] || '',
+                record1: row['當日紀錄助理1'] || '',
+                record2: row['當日紀錄助理2'] || '',
+                note: row['備註'] || ''
+            });
+        }
+    }
+
+    function renderCalendar(month) {
+        document.getElementById('calendarTitle').innerText = `📅 2026年 ${month}月 縣市幸福O3 專案行程`;
+        const calendarGrid = document.getElementById('calendarGrid');
+        calendarGrid.innerHTML = ''; 
+
+        const days = monthInfo[month]?.days || 30;
+        const startDay = monthInfo[month]?.startDayOfWeek || 0;
+        const monthData = eventDatabase[month] || {};
+
+        for (let i = 0; i < startDay; i++) {
+            const emptyDiv = document.createElement('div');
+            emptyDiv.className = 'calendar-day empty';
+            calendarGrid.appendChild(emptyDiv);
+        }
+
+        for (let day = 1; day <= days; day++) {
+            const dayDiv = document.createElement('div');
+            dayDiv.className = 'calendar-day';
+            const dateNum = document.createElement('div');
+            dateNum.className = 'date-number';
+            dateNum.innerText = day;
+            dayDiv.appendChild(dateNum);
+
+            if (monthData[day]) {
+                monthData[day].forEach(item => {
+                    const chip = document.createElement('div');
+                    const typeClass = item.project.includes('台中') || item.project.includes('臺中') ? 'taichung' : 'newtaipei';
+                    chip.className = `event-chip ${typeClass}`;
+                    chip.setAttribute('data-city', typeClass); 
+                    chip.innerText = item.courseName;
+                    chip.onclick = () => openModal(item, typeClass);
+                    dayDiv.appendChild(chip);
+                });
+            }
+            calendarGrid.appendChild(dayDiv);
+        }
+        applyFilter();
+    }
+
+    function changeMonth(month, btn) { currentMonth = month; document.querySelectorAll('.month-btn').forEach(b => b.classList.remove('month-active')); btn.classList.add('month-active'); renderCalendar(month); }
+    function filterEvents(cityType, btn) { currentFilter = cityType; document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('filter-active')); btn.classList.add('filter-active'); applyFilter(); }
+    function applyFilter() { const chips = document.querySelectorAll('.event-chip'); chips.forEach(chip => { if (currentFilter === 'all' || chip.getAttribute('data-city') === currentFilter) { chip.classList.remove('hidden'); } else { chip.classList.add('hidden'); } }); }
+
+    const modal = document.getElementById('eventModal');
+    
+    function openModal(data, typeClass) {
+        const getVal = (val) => (val && val.trim() !== "") ? val : '<span class="empty-value">待定</span>';
+        const getExtraVal = (val) => (val && val.trim() !== "") ? val : '<span class="empty-value">無</span>';
+        
+        const dateParts = data.date.split(/[\/\-]/);
+        const shortDate = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}` : data.date;
+        const shortDay = data.weekday ? data.weekday.replace('星期', '') : '';
+        document.getElementById('m-fullDate').innerText = shortDay ? `${shortDate} (${shortDay})` : shortDate;
+        
+        const badge = document.getElementById('m-cityBadge');
+        badge.innerText = typeClass === 'taichung' ? '臺中' : '新北';
+        badge.className = `m-badge ${typeClass}`;
+
+        document.getElementById('m-courseName').innerText = data.courseName || '未命名課程';
+        document.getElementById('m-time').innerHTML = getVal(data.time);
+        document.getElementById('m-location').innerHTML = getVal(data.location);
+
+        const isA2b = data.courseId && data.courseId.includes('A2-b');
+        const personnelBox = document.getElementById('m-personnel-box');
+        
+        if (isA2b) {
+            // ✨ A2-b 專屬邏輯更新：1主講、1協作、1助理
+            personnelBox.innerHTML = `
+                <div class="m-personnel-row">
+                    <div>主講：<strong>${getVal(data.speaker)}</strong></div>
+                    <div style="color: #9CA3AF;">|</div>
+                    <div>協作：<strong>${getVal(data.collab1)}</strong></div>
+                    <div style="color: #9CA3AF;">|</div>
+                    <div>助理：<strong>${getVal(data.record1)}</strong></div>
+                </div>
+            `;
+        } else {
+            // 一般課程：1主講、2協作、2助理
+            personnelBox.innerHTML = `
+                <div class="m-personnel-grid">
+                    <div class="full-row">主講：<strong>${getVal(data.speaker)}</strong></div>
+                    <div>協作 1：<strong>${getVal(data.collab1)}</strong></div>
+                    <div>協作 2：<strong>${getVal(data.collab2)}</strong></div>
+                    <div>助理 1：<strong>${getVal(data.record1)}</strong></div>
+                    <div>助理 2：<strong>${getVal(data.record2)}</strong></div>
+                </div>
+            `;
+        }
+
+        document.getElementById('m-project').innerHTML = getExtraVal(data.project);
+        document.getElementById('m-courseId').innerHTML = getExtraVal(data.courseId);
+        document.getElementById('m-stage').innerHTML = getExtraVal(data.stage);
+        
+        const listeners = [data.listen1, data.listen2].filter(l => l && l.trim() !== "").join('、');
+        document.getElementById('m-listeners').innerHTML = listeners ? listeners : '<span class="empty-value">無</span>';
+        
+        document.getElementById('m-note').innerHTML = getExtraVal(data.note);
+
+        modal.classList.add('active');
+    }
+
+    function closeModal(event) { if (event.target === modal || event.target.classList.contains('close-btn')) { modal.classList.remove('active'); } }
+    
+    window.onload = loadGoogleSheetData;
+</script>
+
+</body>
+</html>
